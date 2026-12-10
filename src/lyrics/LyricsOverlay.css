@@ -15,15 +15,17 @@
   text-wrap: balance;
   overflow-wrap: break-word;
   hyphens: auto;
-  font-size: clamp(1.5rem, 4.2vw, 3.4rem);
+  font-family: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  font-size: clamp(1.6rem, 4vw, 3.45rem);
+  font-style: italic;
   font-weight: 400;
-  line-height: 1.25;
-  letter-spacing: 0.01em;
+  line-height: 1.2;
+  letter-spacing: 0.005em;
   color: #ffffff;
   text-shadow:
-    0 0 12px rgba(214, 238, 255, 0.55),
-    0 0 42px rgba(143, 208, 255, 0.35),
-    0 2px 10px rgba(0, 0, 0, 0.55);
+    0 0 10px rgba(255, 240, 216, 0.55),
+    0 0 34px rgba(255, 191, 109, 0.28),
+    0 2px 12px rgba(0, 0, 0, 0.72);
   will-change: opacity;
 }
 

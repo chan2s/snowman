@@ -1,0 +1,65 @@
+.christmas-effects {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.snow-canvas,
+.christmas-strand {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.snow-canvas {
+  opacity: 0.76;
+}
+
+.christmas-strand {
+  overflow: visible;
+}
+
+.strand-wire {
+  fill: none;
+  stroke: rgba(197, 163, 119, 0.24);
+  stroke-width: 0.75;
+  vector-effect: non-scaling-stroke;
+}
+
+.strand-bulb {
+  fill: var(--bulb-color);
+  opacity: 0.74;
+  filter: drop-shadow(0 0 3px var(--bulb-color));
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bulb-twinkle 3.7s ease-in-out var(--twinkle-delay) infinite;
+}
+
+.holly-sprig {
+  position: absolute;
+  top: 5%;
+  width: clamp(42px, 6vw, 78px);
+  opacity: 0.57;
+  filter: drop-shadow(0 0 10px rgba(199, 81, 50, 0.14));
+}
+
+.holly-left { left: 2.2%; transform: rotate(-13deg); }
+.holly-right { right: 2.2%; transform: scaleX(-1) rotate(-13deg); }
+
+@keyframes bulb-twinkle {
+  0%, 100% { opacity: 0.48; transform: scale(0.85); }
+  46% { opacity: 1; transform: scale(1.18); }
+  59% { opacity: 0.68; transform: scale(0.96); }
+}
+
+@media (max-width: 600px) {
+  .holly-sprig { top: 3.5%; width: 42px; opacity: 0.45; }
+  .strand-bulb { filter: drop-shadow(0 0 2px var(--bulb-color)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .strand-bulb { animation: none; }
+}

@@ -65,7 +65,8 @@ float hash(float n) {
 
 vec2 bendAt(float depth) {
   float reach = 1.0 - exp(-max(depth, 0.0) * 0.55);
-  vec2 wobble = vec2(sin(uDrift * 0.37 + depth * 0.31), cos(uDrift * 0.29 + depth * 0.23)) * uBend;
+  // Keep the tunnel's silhouette fixed; only the light pulses travel along it.
+  vec2 wobble = vec2(sin(depth * 0.31), cos(depth * 0.23)) * uBend;
   return (wobble + uSteer) * reach;
 }
 
@@ -80,7 +81,7 @@ void main() {
   float r = length(q);
   float px = r * uScale;
   float turn = atan(q.y, q.x) / TAU;
-  float s = turn - uSwing - uWave * sin(depth * 1.2 + uDrift * 0.5);
+  float s = turn - uSwing - uWave * sin(depth * 1.2);
   float cell = floor(s * uCount);
   float spacing = TAU * px / uCount;
   float near = smoothstep(0.55, 1.25, r);
@@ -101,7 +102,7 @@ void main() {
     float h3 = hash(id + 41.0);
     float h4 = hash(id + 73.0);
     float center = (i + 0.5 + (h1 - 0.5) * 0.55) / uCount;
-    center += 0.12 * sin(depth * (0.8 + h2 * 0.9) + uDrift * (0.4 + h3 * 0.5) + h4 * TAU) / uCount;
+    center += 0.12 * sin(depth * (0.8 + h2 * 0.9) + h4 * TAU) / uCount;
     float d = abs(s - center) * TAU * px;
     float shade = 1.0 + uVariance * (h3 - 0.5) * 0.9;
     float reach = smoothstep(spacing * 2.4, spacing * 1.4, d);
@@ -123,7 +124,8 @@ void main() {
     float core = uPulseWidth * width + 0.35 * uRatio;
     float stroke = smoothstep(core + soft, core - soft, d);
     float bloom = (exp(-d / tight) * 0.7 + exp(-d / wide) * 0.18) * uGlow * reach;
-    vec3 tint = mix(uPulse, vec3(1.0), hot * 0.55 * (1.0 - uLight));
+    vec3 festive = h1 < 0.84 ? uPulse : (h1 < 0.92 ? vec3(0.68, 0.055, 0.035) : vec3(0.08, 0.48, 0.17));
+    vec3 tint = mix(festive, vec3(1.0), hot * 0.55 * (1.0 - uLight));
     glow += tint * pulse * (stroke * 1.5 + bloom) * shade;
     strokes += pulse * stroke * shade;
   }
