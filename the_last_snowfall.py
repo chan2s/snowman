@@ -45,6 +45,16 @@ def smooth(p: float) -> float:
     return p * p * (3 - 2 * p)
 
 
+def ease_in_out_sine(p: float) -> float:
+    p = clamp(p, 0.0, 1.0)
+    return .5 - .5 * math.cos(math.pi * p)
+
+
+def ease_out_cubic(p: float) -> float:
+    p = clamp(p, 0.0, 1.0)
+    return 1 - (1-p) ** 3
+
+
 def ease_value(t: float, start: float, end: float, a: float, b: float) -> float:
     return mix(a, b, smooth((t - start) / max(0.0001, end - start)))
 
@@ -260,122 +270,157 @@ class Character:
     feminine: bool = False
     scale: float = 1.0
 
-    def draw(self, surface: pygame.Surface, t: float, *, seated: bool = False,
+    def draw(self, surface: pygame.Surface, t: float, *, seated: float = 0.0,
              walking: float = 0.0, facing: int = 1, sad: float = 0.0,
              surprise: float = 0.0, embrace: float = 0.0,
-             running: float = 0.0, phase_offset: float = 0.0) -> None:
-        x, feet, s = self.x, self.feet, self.scale
-        posture = float(seated)
+             running: float = 0.0, phase_offset: float = 0.0,
+             walk_phase: float | None = None, look_down: float = 0.0,
+             sit_bounce: float = 0.0, sit_impact: float = 0.0) -> None:
+        root_x, base_feet, s = self.x, self.feet, self.scale
+        feet = base_feet
+        posture = clamp(float(seated),0,1)
         gait = clamp(walking,0,1) * (1-posture)
         cadence = 1.62 + .45*running
-        cycle = (t*cadence + phase_offset) % 1.0
-        # Keep the torso's center steady; the stride lives in the legs and arms.
-        x += math.sin(cycle*math.tau)*1.2*gait
-        feet += 13*posture
+        cycle = ((t*cadence if walk_phase is None else walk_phase) + phase_offset) % 1.0
+        # The hips settle first. Knees fold before the torso and head follow.
+        knee_bend = ease_out_cubic((posture-.04)/.47)
+        hip_drop = ease_in_out_sine((posture-.04)/.72)
+        torso_drop = ease_in_out_sine((posture-.40)/.60)
+        head_drop = ease_in_out_sine((posture-.52)/.48)
+        feet += 13*hip_drop
+        idle = 1-gait
+        breath = math.sin(t*1.35+phase_offset)*.75*s*idle
+        weight_shift = (math.sin(cycle*math.tau+phase_offset)*1.5*s*gait
+                        + math.sin(t*.82+phase_offset)*.85*s*idle)
+        lean_back = 5*s*ease_in_out_sine(posture)
+        x = root_x + weight_shift
+        torso_x = x - facing*lean_back*.45
+        head_x = x - facing*lean_back
         # Body centers and snow mounds; each sphere is softly shaded with a cool rim.
-        hip = feet - mix(67, 53, posture)
-        body = feet - mix(159, 126, posture)
-        head = feet - mix(250, 218, posture)
+        hip = feet - mix(67, 53, hip_drop)
+        body = base_feet - mix(159, 126, torso_drop) + breath - 1.5*s*sit_bounce
+        head_bob = math.sin(t*1.7+phase_offset)*.65*s*idle
+        head = base_feet - mix(250, 218, head_drop) + breath*.55 + head_bob - 3*s*sit_bounce
         rx, ry = 53*s, 62*s
         legs=[]
+        direction = 1 if facing >= 0 else -1
         for side,offset in ((-1,0),(1,.5)):
             p=(cycle+offset)%1.0
             if p < .62:
                 u=p/.62
-                dx=mix(9,-9,u)
+                dx=mix(14,-14,u)*direction
                 lift=0.0
+                support=1.0
+                boot_angle=direction*.075*(1-ease_in_out_sine(u))
             else:
                 u=(p-.62)/.38
-                dx=mix(-9,9,smooth(u))
+                dx=mix(-14,14,ease_in_out_sine(u))*direction
                 lift=7*math.sin(math.pi*u)
+                support=0.0
+                boot_angle=-direction*.12*math.sin(math.pi*u)
             dx*=s*gait
             lift*=s*gait
-            hipx=x+side*29*s
-            kneex=x+side*34*s+dx*.45
-            footx=x+side*34*s+dx
-            ky=feet-27*s-lift*.35
-            fy=feet-lift
-            swing_angle = (dx / max(1.0, 9*s)) * .09 * gait
-            legs.append((hipx,kneex,ky,footx,fy,s,swing_angle,lift))
+            compression=1.4*s*(support*gait + (1-gait)*(1-hip_drop))
+            hipx=root_x+side*27*s
+            kneex=root_x+side*34*s+dx*.45
+            footx=root_x+side*34*s+dx
+            ky=feet-(27-13*knee_bend)*s-lift*.35
+            fy=feet-lift+compression
+            legs.append((hipx,kneex,ky,footx,fy,s,boot_angle,lift,support))
         # Long scarf tails sit behind the body.
         scarfshadow = (max(0,self.scarf[0]-22),max(0,self.scarf[1]-24),max(0,self.scarf[2]-24))
-        tail_x = x + (15 if facing >= 0 else -30)*s
-        pygame.draw.polygon(surface, scarfshadow, [(round(tail_x),round(head+12*s)),(round(tail_x+20*s),round(head+20*s)),
-            (round(tail_x+30*s),round(body+52*s)),(round(tail_x+5*s),round(body+45*s))])
+        tail_flutter = math.sin(t*2.0+phase_offset)*(.8+1.5*gait+.5*posture)*s + 2.2*s*sit_bounce
+        tail_x = head_x + (15 if facing >= 0 else -30)*s
+        pygame.draw.polygon(surface, scarfshadow, [(round(tail_x),round(head+12*s)),(round(tail_x+20*s),round(head+20*s+tail_flutter)),
+            (round(tail_x+30*s),round(body+52*s+tail_flutter)),(round(tail_x+5*s),round(body+45*s))])
         # Bottom sphere and torso.
+        squash=clamp(sit_impact,0,1)
         ellipse(surface, (156,180,192,85), (x-69*s,feet-8*s,138*s,15*s))
-        pygame.draw.ellipse(surface, (207,224,232), (round(x-rx),round(feet-135*s),round(rx*2),round(135*s)))
-        pygame.draw.ellipse(surface, (245,250,252), (round(x-rx+4*s),round(feet-132*s),round(rx*2-10*s),round(127*s)))
-        pygame.draw.ellipse(surface, (207,224,232), (round(x-46*s),round(body-51*s),round(92*s),round(102*s)))
-        pygame.draw.ellipse(surface, (249,252,253), (round(x-42*s),round(body-50*s),round(83*s),round(92*s)))
+        ball_h=(135-4*squash)*s
+        ball_y=feet-135*s+4*squash*s
+        pygame.draw.ellipse(surface, (207,224,232), (round(x-rx-1.5*squash*s),round(ball_y),round(rx*2+3*squash*s),round(ball_h)))
+        pygame.draw.ellipse(surface, (245,250,252), (round(x-rx+4*s),round(ball_y+3*s),round(rx*2-10*s),round(ball_h-8*s)))
+        torso_h=(102-4*squash)*s
+        torso_y=body-51*s+2*squash*s
+        pygame.draw.ellipse(surface, (207,224,232), (round(torso_x-46*s-1*squash),round(torso_y),round(92*s+2*squash),round(torso_h)))
+        pygame.draw.ellipse(surface, (249,252,253), (round(torso_x-42*s),round(torso_y+1*s),round(83*s),round(torso_h-10*s)))
         # Short shins emerge from the lower snowball and disappear into a
         # raised boot cuff. In stance, soles meet the ground; only the swing
         # foot lifts, while the other boot stays planted.
-        for side, (hipx,kneex,ky,footx,fy,ls,boot_angle,lift) in zip((-1,1),legs):
+        for side, (hipx,kneex,ky,footx,fy,ls,boot_angle,lift,support) in zip((-1,1),legs):
             shin_start=(x+side*27*s,feet-42*s)
             ankle=(footx,fy-21*s)
             line(surface,(180,201,211),[shin_start,(kneex,ky),ankle],max(6,round(12*ls)))
             line(surface,(238,247,250),[shin_start,(kneex,ky),ankle],max(3,round(7*ls)))
-            if posture < .72:
-                pygame.draw.ellipse(surface,(90,112,126,90),
-                                    (footx-16*ls,fy-3*ls,33*ls,8*ls))
+            contact=clamp(support*gait + (1-gait)*(1-hip_drop),0,1)
+            pygame.draw.ellipse(surface,(223,236,241,round(105*contact)),
+                                (footx-17*ls,feet-2*ls,34*ls,8*ls))
+            pygame.draw.ellipse(surface,(90,112,126,round(65*contact)),
+                                (footx-15*ls,feet-1*ls,30*ls,7*ls))
             draw_winter_boot(surface,footx,fy,ls,boot_angle)
         # Small snow-button details.
         for by in (body+8*s, body+29*s):
-            pygame.draw.circle(surface, (105,132,148), (round(x+3*s),round(by)), max(2,round(3*s)))
+            pygame.draw.circle(surface, (105,132,148), (round(torso_x+3*s),round(by)), max(2,round(3*s)))
         # Face and head.
-        pygame.draw.ellipse(surface, (204,221,229), (round(x-39*s),round(head-43*s),round(78*s),round(82*s)))
-        pygame.draw.ellipse(surface, (252,253,252), (round(x-36*s),round(head-44*s),round(70*s),round(75*s)))
+        pygame.draw.ellipse(surface, (204,221,229), (round(head_x-39*s),round(head-43*s),round(78*s),round(82*s)))
+        pygame.draw.ellipse(surface, (252,253,252), (round(head_x-36*s),round(head-44*s),round(70*s),round(75*s)))
         # Scarf wraps over the neck with folds, a hanging end and fringe.
         scarf_y = head+17*s
-        pygame.draw.rect(surface, self.scarf, (round(x-38*s),round(scarf_y),round(76*s),round(18*s)), border_radius=8)
-        pygame.draw.line(surface, tuple(min(255,c+38) for c in self.scarf), (round(x-25*s),round(scarf_y+4*s)),(round(x+27*s),round(scarf_y+4*s)),max(1,round(2*s)))
-        tie_x = x+(15 if facing>=0 else -24)*s
-        pygame.draw.polygon(surface, self.scarf, [(round(tie_x),round(scarf_y+13*s)),(round(tie_x+18*s),round(scarf_y+13*s)),(round(tie_x+21*s),round(body+35*s)),(round(tie_x+2*s),round(body+38*s))])
+        pygame.draw.rect(surface, self.scarf, (round(head_x-38*s),round(scarf_y),round(76*s),round(18*s)), border_radius=8)
+        pygame.draw.line(surface, tuple(min(255,c+38) for c in self.scarf), (round(head_x-25*s),round(scarf_y+4*s)),(round(head_x+27*s),round(scarf_y+4*s)),max(1,round(2*s)))
+        tie_x = head_x+(15 if facing>=0 else -24)*s
+        pygame.draw.polygon(surface, self.scarf, [(round(tie_x),round(scarf_y+13*s)),(round(tie_x+18*s),round(scarf_y+13*s)),(round(tie_x+21*s),round(body+35*s+tail_flutter)),(round(tie_x+2*s),round(body+38*s+tail_flutter))])
         for fx in range(3):
             pygame.draw.line(surface, scarfshadow, (round(tie_x+(4+6*fx)*s),round(body+35*s)),(round(tie_x+(4+6*fx)*s),round(body+42*s)),max(1,round(2*s)))
         # Eyes track the ex. Surprise opens the eyes; sadness gently lowers them.
-        eye_y = head - 5*s + sad*5*s
+        eye_y = head - 5*s + sad*5*s + 2.5*s*look_down
         gaze = facing * 2.5*s
-        for ex in (x-13*s, x+13*s):
+        blink_phase=(t+phase_offset*1.7)%4.1
+        blink=max(smooth(blink_phase/.045)*(1-smooth((blink_phase-.075)/.06)),
+                  smooth((blink_phase-3.95)/.04)*(1-smooth((blink_phase-4.02)/.07)))
+        for ex in (head_x-13*s, head_x+13*s):
             er = (4.0 + surprise*2.0)*s
-            pygame.draw.circle(surface, (38,56,67), (round(ex+gaze),round(eye_y)), max(2,round(er)))
-            pygame.draw.circle(surface, (255,255,255), (round(ex+gaze-1*s),round(eye_y-1.5*s)), max(1,round(1.2*s)))
+            eye_h=max(1,round(2*er*(1-.9*blink)))
+            pygame.draw.ellipse(surface, (38,56,67), (round(ex+gaze-er),round(eye_y-eye_h/2),round(2*er),eye_h))
+            if blink < .75:
+                pygame.draw.circle(surface, (255,255,255), (round(ex+gaze-1*s),round(eye_y-1.5*s)), max(1,round(1.2*s)))
         nose_y = head+4*s
-        pygame.draw.polygon(surface, (221,133,105), [(round(x+facing*1*s),round(nose_y-1*s)),(round(x+facing*11*s),round(nose_y+2*s)),(round(x+facing*2*s),round(nose_y+6*s))])
+        pygame.draw.polygon(surface, (221,133,105), [(round(head_x+facing*1*s),round(nose_y-1*s)),(round(head_x+facing*11*s),round(nose_y+2*s)),(round(head_x+facing*2*s),round(nose_y+6*s))])
         if sad > .1:
             # A shallow inverted arc reads as a subdued frown at both wide and
             # close framing; the previous U-shaped curve looked cheerful.
-            line(surface,(99,81,89),[(x-9*s,head+14*s),(x-5*s,head+10*s),(x,head+9*s),(x+5*s,head+10*s),(x+9*s,head+14*s)],max(1,round(2*s)))
-            for ex in (x-15*s,x+15*s):
+            line(surface,(99,81,89),[(head_x-9*s,head+14*s),(head_x-5*s,head+10*s),(head_x,head+9*s),(head_x+5*s,head+10*s),(head_x+9*s,head+14*s)],max(1,round(2*s)))
+            for ex in (head_x-15*s,head_x+15*s):
                 pygame.draw.line(surface,(112,126,139),(round(ex-5*s),round(eye_y-7*s)),(round(ex+4*s),round(eye_y-9*s)),max(1,round(2*s)))
             if sad > .65:
-                pygame.draw.circle(surface,(113,171,204),(round(x-18*s),round(eye_y+11*s)),max(2,round(3*s)))
+                pygame.draw.circle(surface,(113,171,204),(round(head_x-18*s),round(eye_y+11*s)),max(2,round(3*s)))
         else:
-            pygame.draw.arc(surface, (143,107,106), (round(x-8*s),round(head+8*s),round(16*s),round(12*s)), 0, math.pi, max(1,round(2*s)))
+            pygame.draw.arc(surface, (143,107,106), (round(head_x-8*s),round(head+8*s),round(16*s),round(12*s)), 0, math.pi, max(1,round(2*s)))
         if self.feminine:
             for side in (-1,1):
-                pygame.draw.circle(surface, (239,161,171), (round(x+side*25*s),round(head+7*s)), max(3,round(6*s)))
+                pygame.draw.circle(surface, (239,161,171), (round(head_x+side*25*s),round(head+7*s)), max(3,round(6*s)))
         if self.hat:
             hy = head-54*s
-            pygame.draw.rect(surface, (29,38,49), (round(x-30*s),round(hy),round(60*s),round(30*s)), border_radius=5)
-            pygame.draw.ellipse(surface, (20,29,40), (round(x-38*s),round(hy+24*s),round(76*s),round(10*s)))
-            pygame.draw.rect(surface, (50,61,72), (round(x-27*s),round(hy+3*s),round(53*s),round(4*s)))
-            pygame.draw.circle(surface,(225,234,237),(round(x),round(hy-2*s)),round(5*s))
+            pygame.draw.rect(surface, (29,38,49), (round(head_x-30*s),round(hy),round(60*s),round(30*s)), border_radius=5)
+            pygame.draw.ellipse(surface, (20,29,40), (round(head_x-38*s),round(hy+24*s),round(76*s),round(10*s)))
+            pygame.draw.rect(surface, (50,61,72), (round(head_x-27*s),round(hy+3*s),round(53*s),round(4*s)))
+            pygame.draw.circle(surface,(225,234,237),(round(head_x),round(hy-2*s)),round(5*s))
         # Arms emerge from behind the torso. During the hug the nearer arm curves around.
         armc = (224,239,244)
         shoulder_y = body-17*s
         arm_swing = math.sin(cycle*math.tau)*16*s*gait
+        sit_arm= ease_in_out_sine((posture-.45)/.5)
+        balance_reach=math.sin(posture*math.pi)*5*s
         for side in (-1,1):
             if embrace > .05:
                 continue
-            if posture > .82:
-                elbow=(x+side*54*s,shoulder_y+24*s)
-                hand=(x+side*64*s,shoulder_y+46*s)
-            else:
-                elbow=(x+side*(48*s-arm_swing*.38),shoulder_y+22*s+arm_swing*.38)
-                hand=(x+side*(53*s-arm_swing*.58),shoulder_y+39*s+arm_swing*.58)
-            line(surface,armc,[(x+side*34*s,shoulder_y),elbow,hand],max(5,round(11*s)))
+            walk_elbow=(torso_x+side*(48*s-arm_swing*.38),shoulder_y+22*s+arm_swing*.38)
+            walk_hand=(torso_x+side*(53*s-arm_swing*.58),shoulder_y+39*s+arm_swing*.58)
+            rest_elbow=(torso_x+side*(54*s+balance_reach),shoulder_y+24*s)
+            rest_hand=(torso_x+side*(64*s+balance_reach),shoulder_y+46*s)
+            elbow=(mix(walk_elbow[0],rest_elbow[0],sit_arm),mix(walk_elbow[1],rest_elbow[1],sit_arm))
+            hand=(mix(walk_hand[0],rest_hand[0],sit_arm),mix(walk_hand[1],rest_hand[1],sit_arm))
+            line(surface,armc,[(torso_x+side*34*s,shoulder_y),elbow,hand],max(5,round(11*s)))
             pygame.draw.circle(surface,(241,248,250),(round(hand[0]),round(hand[1])),round(7*s))
 
 
@@ -511,18 +556,27 @@ class Film:
     def scene_values(self) -> dict[str,float]:
         t=self.time
         final=smooth((t-63)/13)
-        # The couple walks as a pair, decelerates at the bench, and settles into
-        # a seated pose over several seconds.
-        self.boy.x=mix(680,910,smooth((t-.2)/14.2))
+        # The approach ends with a small final step at the bench. The look beat
+        # precedes the knee bend and the slower, staggered body settle.
+        approach_u=clamp((t-.2)/13.1,0,1)
+        bench_step_u=clamp((t-13.2)/1.1,0,1)
+        self.boy.x=mix(680,895,ease_in_out_sine(approach_u))+15*ease_in_out_sine(bench_step_u)
         self.boy.feet=GROUND
-        self.girl.x = mix(780,1015,smooth((t-.2)/14.8))
+        self.girl.x = mix(780,1000,ease_in_out_sine(approach_u))+15*ease_in_out_sine(bench_step_u)
         self.girl.feet = GROUND
-        if 14.5 <= t < 18.5:
-            sit=smooth((t-14.5)/4.0)
-        elif t >= 18.5:
-            sit=1.0
-        else: sit=0.0
-        boy_sit=smooth((t-15)/3.2)
+        sit=ease_in_out_sine((t-14.35)/3.1)
+        boy_sit=ease_in_out_sine((t-14.65)/3.1)
+        bench_glance=smooth((t-12.9)/.35)*(1-smooth((t-13.55)/.45))
+        def sit_reaction(contact_time: float) -> tuple[float,float]:
+            age=t-contact_time
+            if age < 0:
+                return 0.0,0.0
+            damping=math.exp(-age*3.7)
+            bounce=math.sin(age*math.tau*1.55)*damping
+            impact=math.exp(-age*9.0)
+            return bounce,impact
+        girl_bounce,girl_impact=sit_reaction(15.9)
+        boy_bounce,boy_impact=sit_reaction(16.2)
         stand=smooth((t-37.0)/1.7)
         chase=smooth((t-38.7)/3.7)
         if t < 22.5:
@@ -547,15 +601,21 @@ class Film:
         else:
             self.girl.scale=1.0
             self.girl.feet=GROUND
-        approach_u=clamp((t-.2)/14.2,0,1)
         chase_u=clamp((t-38.7)/3.7,0,1)
         walk_u=clamp((t-47.2)/10.8,0,1)
         approach_speed=min(1,6*approach_u*(1-approach_u))
+        bench_step_speed=.34*min(1,6*bench_step_u*(1-bench_step_u))
+        approach_speed=max(approach_speed,bench_step_speed)
         chase_speed=min(1,6*chase_u*(1-chase_u))
         walk_speed=min(1,6*walk_u*(1-walk_u))
         ex_u=clamp((t-22.5)/17,0,1)
         ex_speed=min(1,6*ex_u*(1-ex_u))
+        ex_distance=(2600-self.ex.x) if t<47.2 else 1220+max(0,self.ex.x-1380)
         return {"final":final,"sit":sit,"stand":stand,"boy_sit":boy_sit,"chase":chase,"hug":hug,
+                "bench_glance":bench_glance,"girl_bounce":girl_bounce,"girl_impact":girl_impact,
+                "boy_bounce":boy_bounce,"boy_impact":boy_impact,
+                "boy_walk_phase":(self.boy.x-680)/44.0,"girl_walk_phase":(self.girl.x-780)/44.0,
+                "ex_walk_phase":ex_distance/44.0,
                 "walkaway":walkaway,"approach_speed":approach_speed,"chase_speed":chase_speed,
                 "walk_speed":walk_speed,"ex_speed":ex_speed,"snow":1+2.35*final,
                 "wind":final*.48}
@@ -576,9 +636,11 @@ class Film:
         # Both walkers decelerate naturally into the bench; Eli remains seated
         # after Mara leaves and is the only character in the final composition.
         couple_walk=v["approach_speed"]
-        seated=1.0 if t >= 18.2 else v["boy_sit"]
+        seated=v["boy_sit"]
         boy_sad=smooth((t-47.5)/2.2)
-        self.boy.draw(self.world,t,seated=seated,walking=couple_walk*(1-v["boy_sit"]),facing=1,sad=boy_sad,phase_offset=.18)
+        self.boy.draw(self.world,t,seated=seated,walking=couple_walk*(1-v["boy_sit"]),
+                      facing=1,sad=boy_sad,phase_offset=.18,walk_phase=v["boy_walk_phase"],
+                      look_down=v["bench_glance"],sit_bounce=v["boy_bounce"],sit_impact=v["boy_impact"])
         # The ex does not exist in the opening composition. He starts beyond
         # the park edge at the entrance beat and walks left along the path.
         ex_present=t>=22.5 and self.ex.x < WIDTH+220
@@ -586,7 +648,7 @@ class Film:
         exwalk=v["ex_speed"] if t<42.5 else v["walk_speed"]*.70
         if ex_present and t<57.5:
             self.ex.draw(self.world,t,walking=exwalk,facing=ex_facing,
-                         embrace=v["hug"],running=0,phase_offset=.38)
+                         embrace=v["hug"],running=0,phase_offset=.38,walk_phase=v["ex_walk_phase"])
         # Mara tracks the newcomer, holds a recognition beat, then runs to him.
         girl_walk=couple_walk*(1-v["sit"])
         if 38.7 <= t < 42.8:
@@ -597,7 +659,9 @@ class Film:
         girl_facing=1
         self.girl.draw(self.world,t,seated=girl_sit,walking=girl_walk,
                        facing=girl_facing,surprise=smooth((t-33.5)/.8)*(1-smooth((t-39.2)/1.0)),
-                       embrace=v["hug"],running=v["chase_speed"],phase_offset=.48)
+                       embrace=v["hug"],running=v["chase_speed"],phase_offset=.48,
+                       walk_phase=v["girl_walk_phase"],look_down=v["bench_glance"],
+                       sit_bounce=v["girl_bounce"],sit_impact=v["girl_impact"])
         if ex_present and t<57.5:
             draw_hug(self.world,self.girl,self.ex,v["hug"])
         # Re-draw bench slats in front of seated legs for depth.

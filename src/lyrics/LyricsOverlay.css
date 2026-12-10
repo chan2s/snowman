@@ -1,0 +1,35 @@
+.lyrics-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 6vh 5vw;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.lyrics-line {
+  margin: 0;
+  max-width: min(92vw, 32ch);
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  hyphens: auto;
+  font-size: clamp(1.5rem, 4.2vw, 3.4rem);
+  font-weight: 400;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  color: #ffffff;
+  text-shadow:
+    0 0 12px rgba(214, 238, 255, 0.55),
+    0 0 42px rgba(143, 208, 255, 0.35),
+    0 2px 10px rgba(0, 0, 0, 0.55);
+  will-change: opacity;
+}
+
+@media (max-width: 600px) {
+  .lyrics-line {
+    font-size: clamp(1.25rem, 6.5vw, 2rem);
+    max-width: 22ch;
+  }
+}
